@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import OpenAI from 'openai';
-import { DesignRequest, DesignResponse } from '@/types/openai';
+import { DesignRequest } from '@/types/openai';
 
 // Initialize OpenAI client with error handling
 let openai: OpenAI | undefined;
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       return errorResponse('Invalid request body', 400);
     }
 
-    const { imageBase64, style, additionalPreferences, imageDescription, designPrompt } = body;
+    const { imageBase64, style, additionalPreferences, imageDescription, designPrompt, spaceType } = body;
 
     // Validate required fields
     if (!imageBase64) {
@@ -52,21 +52,46 @@ export async function POST(request: Request) {
     if (!imageDescription) {
       return errorResponse('Room description is required', 400);
     }
+    if (!spaceType || (spaceType !== 'interior' && spaceType !== 'exterior')) {
+      return errorResponse('Please specify if the space is interior or exterior', 400);
+    }
 
     // Generate design suggestions
     let completion;
     try {
+      const readableStyle = style.charAt(0).toUpperCase() + style.slice(1);
+      const userContent = [
+        {
+          type: 'text' as const,
+          text: `Analyze the following ${spaceType} photo and reimagine it in a ${readableStyle} style.\n\nSpace summary: ${imageDescription}\nDesign scope: ${spaceType === 'interior' ? 'Interior architecture, finishes, and decor' : 'Exterior facade, landscaping, and lighting'}\nAdditional preferences: ${
+            additionalPreferences?.trim() || 'None provided'
+          }\nCustom prompt: ${designPrompt?.trim() || 'None provided'}\n\nReturn markdown with sections: # Concept Overview, ## Layout & Flow, ## Material & Finish Palette, ## Lighting & Accent Strategy, ## Styling Call-to-Actions.`,
+        },
+      ];
+
+      if (imageBase64) {
+        userContent.push({
+          type: 'image_url' as const,
+          image_url: {
+            url: imageBase64,
+            detail: 'high',
+          },
+        });
+      }
+
       completion = await openai.chat.completions.create({
         model: 'gpt-4o-mini',
+        temperature: 0.7,
         messages: [
           {
             role: 'system',
-            content: 'You are an expert interior designer. Provide detailed design suggestions based on the uploaded image and selected style.'
+            content:
+              'You are an award-winning architectural designer. Be practical, specify materials, and give step-by-step transformation ideas that balance aesthetics and feasibility.',
           },
           {
             role: 'user',
-            content: `Image description: ${imageDescription}\nStyle: ${style}\nAdditional preferences: ${additionalPreferences || 'None'}\nDesign prompt: ${designPrompt || 'None'}\n\nPlease provide detailed design suggestions in markdown format.`
-          }
+            content: userContent,
+          },
         ],
       });
     } catch (error) {
@@ -81,7 +106,11 @@ export async function POST(request: Request) {
     try {
       imageResponse = await openai.images.generate({
         model: 'dall-e-3',
-        prompt: `Create a photorealistic interior design visualization of a ${imageDescription} in ${style} style. ${designPrompt ? `Incorporate these elements: ${designPrompt}` : ''} Make it look like a professional interior design photograph.`,
+        prompt: `Create a photorealistic ${
+          spaceType === 'interior' ? 'interior' : 'exterior'
+        } visualization inspired by the provided photo. Space description: ${imageDescription}. Target style: ${readableStyle}. ${
+          designPrompt ? `Must include: ${designPrompt}. ` : ''
+        }Emphasize premium finishes, accurate lighting, and believable proportions that feel ready for client presentation.`,
         n: 1,
         size: '1024x1024',
         quality: 'hd',
