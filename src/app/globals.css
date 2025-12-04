@@ -8,6 +8,5 @@
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: rgb(var(--background-rgb));
+  @apply bg-slate-950 text-slate-50 antialiased;
 } 
